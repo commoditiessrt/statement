@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><title>Client Statement</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+body{margin:0;background:#F2F4F7;padding:0;padding-bottom:20px;color:#111}
+.topbar{background:#0B0F14;color:#fff;padding:18px 16px;position:sticky;top:0;z-index:10;border-radius:0 0 20px 20px}
+.topbar h1{margin:0;font-size:22px}.topbar p{margin:4px 0 0;font-size:12px;opacity:.7}
+.wrap{padding:12px}.card{background:#fff;padding:16px;border-radius:18px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05);border:1px solid #EEF0F3}
+input,select{width:100%;padding:13px;margin:6px 0;border:1px solid #E2E8F0;border-radius:12px;font-size:15px;background:#F8FAFC;display:block}input:focus,select:focus{outline:none;border-color:#111;background:#fff}
+button{padding:12px;border:0;border-radius:12px;background:#111;color:#fff;margin:4px 2px;cursor:pointer;font-size:14px;font-weight:600;width:100%}button:active{transform:scale(.98)}
+.green{background:#0A7A42}.red{background:#E11D48}.blue{background:#0B5ED7}.light{background:#EEF2F7;color:#111}.purple{background:#7C3AED}
+.flex{display:flex;gap:8px}.flex>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #eee;padding:9px 4px;text-align:left;white-space:nowrap}th{background:#F8FAFC}
+.total-box{background:#0B0F14;color:#fff;border-radius:18px;padding:16px;margin-bottom:12px}.total-box h2{margin:6px 0 0;font-size:28px}.total-box p{margin:0;font-size:12px;opacity:.7}
+.client-head{padding:14px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #eee}
+.badge{font-size:11px;padding:5px 9px;border-radius:20px;background:#DCFCE7;color:#166534;font-weight:700}
+.type-btn{padding:13px;border:2px solid #E2E8F0;border-radius:12px;background:#fff;color:#111;text-align:center;cursor:pointer;font-weight:700}.type-btn.active{border-color:#0B0F14;background:#0B0F14;color:#fff}.type-btn.active.red-bg{border-color:#E11D48;background:#E11D48}
+.small-btn{padding:7px 10px;font-size:12px;width:auto;margin:0}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99;padding:14px;overflow:auto}.modal-box{background:#fff;border-radius:20px;padding:18px;max-width:600px;margin:20px auto;width:100%}
+</style></head><body>
+<div class="topbar"><h1>Client Statement</h1><p>Easy - Like Bank Account Statement</p></div>
+<div class="wrap">
+<div class="total-box"><p>TOTAL BALANCE - ALL CLIENTS</p><h2 id="totalBal">Rs. 0</h2><p id="totalInfo"></p></div>
+<div class="card"><h3 style="margin:0 0 8px">1. Add Client</h3><input id="cname" placeholder="Client Name"><input id="cphone" placeholder="Mobile Number (Optional)"><button class="green" onclick="addClient()">+ Add Client</button></div>
+<div class="card"><h3 style="margin:0 0 8px">2. Add Entry</h3>
+<select id="qClient"><option value="">Select Client</option></select>
+<label style="font-size:13px;color:#64748B">Particulars - Select Option</label>
+<select id="qRemark">
+<option value="Old Balance">1. Old Balance</option>
+<option value="ID Add">2. ID Add</option>
+<option value="ID Remove">3. ID Remove</option>
+<option value="Cash" selected>4. Cash</option>
+<option value="Online">5. Online</option>
+<option value="New Balance">6. New Balance</option>
+<option value="Loss">7. Loss</option>
+<option value="Profit">8. Profit</option>
+</select>
+<input id="qAmount" type="number" placeholder="Amount" inputmode="numeric">
+<input id="qDateTime" type="datetime-local">
+<div class="flex" style="margin:6px 0">
+<div class="type-btn active" id="btnCredit" onclick="setType('CREDIT')">+ CREDIT<br><small style="font-weight:400">Given - Balance +</small></div>
+<div class="type-btn" id="btnDebit" onclick="setType('DEBIT')">- DEBIT<br><small style="font-weight:400">Received - Balance -</small></div>
+</div>
+<div id="preview" style="background:#F0FDF4;border:1px solid #0A7A42;border-radius:12px;padding:10px;font-size:14px;display:none"></div>
+<button class="green" onclick="addEntry()">Add To Statement</button>
+<p style="font-size:12px;color:#64748B">Example: Old Balance 100 + Credit 50 = Balance 150 - Auto</p></div>
+<div class="card"><h3 style="margin:0 0 8px">Search Client</h3><input id="searchInput" placeholder="Search Client Name..." oninput="render()"></div>
+<div id="list"></div>
+</div>
+<div id="viewModal" class="modal" onclick="if(event.target==this) closeView()"><div class="modal-box"><div style="display:flex;justify-content:space-between;align-items:center"><h3 id="viewTitle" style="margin:0">Statement</h3><button onclick="closeView()" style="width:auto">X</button></div><div id="viewBody" style="margin-top:12px"></div><div class="flex" style="margin-top:12px"><button class="blue" id="viewPdfBtn">Download PDF</button><button class="light" onclick="closeView()">Close</button></div></div></div>
+<script>
+let data = JSON.parse(localStorage.getItem('easyStatementDataV2')||'[]');
+let expandedId = null; let curType='CREDIT'; let viewClientId=null;
+function nowLocal(){ let d=new Date(); let o=d.getTimezoneOffset(); return new Date(d.getTime()-o*60000).toISOString().slice(0,16); }
+document.getElementById('qDateTime').value = nowLocal();
+function fmtDT(dt){ let d=new Date(dt); if(isNaN(d)) return dt; let dd=String(d.getDate()).padStart(2,'0'),mm=String(d.getMonth()+1).padStart(2,'0'),yy=d.getFullYear(),hh=d.getHours(),mi=String(d.getMinutes()).padStart(2,'0'),ap=hh>=12?'PM':'AM',h12=hh%12||12; return dd+'-'+mm+'-'+yy+' '+String(h12).padStart(2,'0')+':'+mi+' '+ap; }
+function save(){ localStorage.setItem('easyStatementDataV2', JSON.stringify(data)); render(); }
+function getBalance(c){ let b=0; [...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).forEach(e=>{ b += e.type=='CREDIT'?e.amount:-e.amount; e.balance=b; }); return b; }
+function setType(t){ curType=t; document.getElementById('btnCredit').classList.toggle('active',t=='CREDIT'); document.getElementById('btnDebit').classList.toggle('active',t=='DEBIT'); document.getElementById('btnDebit').classList.toggle('red-bg',t=='DEBIT'); updatePreview(); }
+function updatePreview(){ let cid=+document.getElementById('qClient').value; let amt=+document.getElementById('qAmount').value||0; let el=document.getElementById('preview'); if(!cid||!amt){ el.style.display='none'; return; } let c=data.find(x=>x.id==cid); let oldBal=getBalance(c); let newBal=oldBal + (curType=='CREDIT'?amt:-amt); el.style.display='block'; el.innerHTML='Old Balance: <b>Rs. '+oldBal+'</b> &nbsp; -> &nbsp; New Balance: <b>Rs. '+newBal+'</b>'; }
+document.getElementById('qClient').addEventListener('change',updatePreview); document.getElementById('qAmount').addEventListener('input',updatePreview);
+function addClient(){ let n=document.getElementById('cname').value.trim(); let p=document.getElementById('cphone').value.trim(); if(!n) return alert('Please enter Client Name'); let nc={id:Date.now(),name:n,phone:p,entries:[]}; data.push(nc); expandedId=nc.id; document.getElementById('cname').value=''; document.getElementById('cphone').value=''; save(); }
+function addEntry(){ let cid=+document.getElementById('qClient').value; if(!cid) return alert('Please select Client'); let amt=+document.getElementById('qAmount').value||0; if(!amt) return alert('Please enter Amount'); let rem=document.getElementById('qRemark').value; let dt=document.getElementById('qDateTime').value||nowLocal(); let c=data.find(x=>x.id==cid); c.entries.push({id:Date.now(),datetime:dt,remark:rem,amount:amt,type:curType,balance:0}); getBalance(c); expandedId=cid; document.getElementById('qAmount').value=''; document.getElementById('qDateTime').value=nowLocal(); document.getElementById('preview').style.display='none'; save(); }
+function delEntry(cid,eid){ if(confirm('Delete this entry?')){ let c=data.find(x=>x.id==cid); c.entries=c.entries.filter(x=>x.id!=eid); getBalance(c); save(); } }
+function editEntry(cid,eid){ let c=data.find(x=>x.id==cid); let e=c.entries.find(x=>x.id==eid); let amt=prompt('Edit Amount',e.amount); if(amt!==null && amt!=='') e.amount=+amt||0; let rem=prompt('Edit Particulars - Old Balance / ID Add / ID Remove / Cash / Online / New Balance / Loss / Profit',e.remark); if(rem!==null) e.remark=rem; getBalance(c); save(); }
+function delClient(id){ if(confirm('Delete this client?')){ data=data.filter(x=>x.id!=id); save(); } }
+function toggle(id){ expandedId=expandedId===id?null:id; render(); }
+function viewStatement(cid){ let c=data.find(x=>x.id==cid); viewClientId=cid; getBalance(c); let bal=getBalance(c); let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; }); document.getElementById('viewTitle').innerText=c.name+' - Statement'; let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>`<tr><td>${fmtDT(e.datetime)}</td><td>${e.remark}</td><td style="color:#0A7A42;font-weight:700">${e.type=='CREDIT'?'Rs. '+e.amount:'-'}</td><td style="color:#E11D48;font-weight:700">${e.type=='DEBIT'?'Rs. '+e.amount:'-'}</td><td><b>Rs. ${e.balance}</b></td></tr>`).join(''); document.getElementById('viewBody').innerHTML=`<div style="display:flex;justify-content:space-between;font-size:14px"><span>Name: <b>${c.name}</b></span><span>Mobile: <b>${c.phone||'-'}</b></span></div><div style="display:flex;justify-content:space-between;font-size:14px;margin-top:6px"><span>Total Credit: <b style="color:#0A7A42">Rs. ${totalC}</b></span><span>Total Debit: <b style="color:#E11D48">Rs. ${totalD}</b></span><span>Balance: <b>Rs. ${bal}</b></span></div><div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th></tr>${rows||'<tr><td colspan=5>No entries yet</td></tr>'}</table></div>`; document.getElementById('viewPdfBtn').onclick=()=>downloadPDF(cid); document.getElementById('viewModal').style.display='block'; }
+function closeView(){ document.getElementById('viewModal').style.display='none'; }
+function downloadPDF(cid){ let c=data.find(x=>x.id==cid); getBalance(c); let bal=getBalance(c); const { jsPDF }=window.jspdf; const doc=new jsPDF(); doc.setFontSize(20); doc.setFont(undefined,'bold'); doc.text('CLIENT STATEMENT',14,16); doc.setFontSize(11); doc.setFont(undefined,'normal'); doc.text('Account Statement - Like Bank Statement',14,23); doc.line(14,27,196,27); let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; }); doc.autoTable({startY:30,head:[['Field','Details']],body:[['Name',c.name],['Mobile',c.phone||'-'],['Total Credit','Rs. '+totalC],['Total Debit','Rs. '+totalD],['Current Balance','Rs. '+bal]],theme:'grid',headStyles:{fillColor:[17,17,17],textColor:255,fontStyle:'bold'},styles:{fontSize:11,cellPadding:3},columnStyles:{0:{fontStyle:'bold',cellWidth:50}}}); let after=doc.lastAutoTable.finalY+6; doc.setFontSize(12); doc.setFont(undefined,'bold'); doc.text('Statement',14,after); let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>[fmtDT(e.datetime),e.remark,e.type=='CREDIT'?'Rs. '+e.amount:'-',e.type=='DEBIT'?'Rs. '+e.amount:'-','Rs. '+e.balance]); doc.autoTable({startY:after+2,head:[['Date & Time','Particulars','Credit (+)','Debit (-)','Balance']],body:rows.length?rows:[['-','No Entries','-','-','-']],theme:'grid',headStyles:{fillColor:[17,17,17],textColor:255,fontStyle:'bold'},styles:{fontSize:10,cellPadding:3}}); let fy=doc.lastAutoTable.finalY+14; doc.setFontSize(10); doc.text('Received By: ________________',14,fy); doc.text('Client Sign: ________________',120,fy); doc.setFontSize(9); doc.text('Generated on '+new Date().toLocaleDateString('en-IN'),14,fy+10); doc.save(c.name+'-Statement.pdf'); }
+function render(){
+ let q=(document.getElementById('searchInput')?.value||'').toLowerCase();
+ let sel=document.getElementById('qClient'); let cur=sel.value; sel.innerHTML='<option value="">Select Client</option>'+data.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); sel.value=cur;
+ let total=0,tc=0,td=0; data.forEach(c=>{ let b=getBalance(c); total+=b; c.entries.forEach(e=>{ if(e.type=='CREDIT') tc+=e.amount; else td+=e.amount; }); });
+ document.getElementById('totalBal').innerText='Rs. '+total; document.getElementById('totalInfo').innerText='Total Credit: Rs. '+tc+' | Total Debit: Rs. '+td+' | Clients: '+data.length;
+ let sorted=[...data].sort((a,b)=>b.id-a.id); if(q) sorted=sorted.filter(c=>c.name.toLowerCase().includes(q));
+ let h=''; sorted.forEach(c=>{ let bal=getBalance(c); let isOpen=expandedId===c.id; let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>{ return `<tr><td>${fmtDT(e.datetime)}</td><td>${e.remark}</td><td style="color:#0A7A42;font-weight:700">${e.type=='CREDIT'?'Rs. '+e.amount:'-'}</td><td style="color:#E11D48;font-weight:700">${e.type=='DEBIT'?'Rs. '+e.amount:'-'}</td><td><b>Rs. ${e.balance}</b></td><td><button class="light small-btn" onclick="editEntry(${c.id},${e.id})">Edit</button> <button class="red small-btn" style="background:#E11D48;color:#fff" onclick="delEntry(${c.id},${e.id})">X</button></td></tr>`; }).join('');
+ h+=`<div class="card"><div class="client-head" onclick="toggle(${c.id})"><div><b style="font-size:18px">${c.name}</b><br><small style="color:#64748B">${c.phone||''} | ${c.entries.length} Entries</small></div><div style="text-align:right"><b style="font-size:18px">Rs. ${bal}</b><br><small style="color:#64748B">Balance</small> <span class="badge">View Statement ›</span></div></div>${isOpen?`<div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th><th>Action</th></tr>${rows||'<tr><td colspan=6>No entries yet</td></tr>'}</table></div><div class="flex" style="margin-top:10px"><button class="blue" onclick="viewStatement(${c.id})">View Statement</button><button class="purple" onclick="downloadPDF(${c.id})">Download PDF</button></div><div class="flex"><button class="light" style="width:auto" onclick="delClient(${c.id})">Delete Client</button></div>`:''}</div>`; });
+ document.getElementById('list').innerHTML=h||'<p style="text-align:center">No client yet</p>';
+}
+render();
+</script></body></html>

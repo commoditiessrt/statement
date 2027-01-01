@@ -170,7 +170,7 @@ function downloadPDF(cid){
 }
 function render(){
  let q=(document.getElementById('searchInput')?.value||'').toLowerCase();
- let sel=document.getElementById('qClient'); let cur=sel.value; sel.innerHTML='<option value="">Select Client</option>'+data.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); sel.value=cur;
+ let sel=document.getElementById('qClient'); let cur=sel.value; sel.innerHTML='<option value="">Select Client</option>'+[...data].sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); sel.value=cur;
  let total=0,tc=0,td=0; data.forEach(c=>{ let b=getBalance(c); total+=b; c.entries.forEach(e=>{ if(e.type=='CREDIT') tc+=e.amount; else td+=e.amount; }); });
  document.getElementById('totalBal').innerText='Rs. '+total; document.getElementById('totalInfo').innerText='Total Credit: Rs. '+tc+' | Total Debit: Rs. '+td+' | Clients: '+data.length;
  let sorted=[...data].sort((a,b)=> a.name.localeCompare(b.name)); if(q) sorted=sorted.filter(c=>c.name.toLowerCase().includes(q));

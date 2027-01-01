@@ -2,6 +2,9 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><title>Client Statement</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
 body{margin:0;background:#F2F4F7;padding:0;padding-bottom:20px;color:#111}
@@ -20,7 +23,23 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 .small-btn{padding:7px 10px;font-size:12px;width:auto;margin:0}
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99;padding:14px;overflow:auto}.modal-box{background:#fff;border-radius:20px;padding:18px;max-width:600px;margin:20px auto;width:100%}
 </style></head><body>
-<div class="topbar"><h1>Client Statement</h1><p>Easy - Like Bank Account Statement</p></div>
+
+<!-- LOGIN BOX -->
+<div id="loginBox" class="wrap">
+  <div class="card" style="margin-top:30px;text-align:center">
+    <h2 style="margin:0">Statement - Login</h2>
+    <p style="color:#64748B;font-size:13px">Apni ID aur Password se login karo</p>
+    <input id="loginEmail" placeholder="User ID / Email - jaise shubham@srt.com">
+    <input id="loginPass" type="password" placeholder="Password">
+    <button class="green" onclick="doLogin()">Login</button>
+    <button class="light" onclick="doSignup()">Pehli baar hai? - Naya Account Banao</button>
+    <p id="loginMsg" style="font-size:13px;color:red"></p>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="mainApp" style="display:none">
+<div class="topbar"><h1>Client Statement</h1><p>Easy - Like Bank Account Statement</p><p id="loginUser"></p><button onclick="doLogout()" style="width:auto;background:#E11D48;margin-top:8px;padding:8px 14px">Logout</button></div>
 <div class="wrap">
 <div class="total-box"><p>TOTAL BALANCE - ALL CLIENTS</p><h2 id="totalBal">Rs. 0</h2><p id="totalInfo"></p></div>
 <div class="card"><h3 style="margin:0 0 8px">1. Add Client</h3><input id="cname" placeholder="Client Name"><input id="cphone" placeholder="Mobile Number (Optional)"><button class="green" onclick="addClient()">+ Add Client</button></div>
@@ -49,14 +68,76 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 <div class="card"><h3 style="margin:0 0 8px">Search Client</h3><input id="searchInput" placeholder="Search Client Name..." oninput="render()"></div>
 <div id="list"></div>
 </div>
+</div>
 <div id="viewModal" class="modal" onclick="if(event.target==this) closeView()"><div class="modal-box"><div style="display:flex;justify-content:space-between;align-items:center"><h3 id="viewTitle" style="margin:0">Statement</h3><button onclick="closeView()" style="width:auto">X</button></div><div id="viewBody" style="margin-top:12px"></div><div class="flex" style="margin-top:12px"><button class="blue" id="viewPdfBtn">Download PDF</button><button class="light" onclick="closeView()">Close</button></div></div></div>
 <script>
-let data = JSON.parse(localStorage.getItem('easyStatementDataV2')||'[]');
+// ---- FIREBASE CONFIG - statement-srt ----
+const firebaseConfig = {
+  apiKey: "AIzaSyC7soQE1_9MRCQ672hhUzaacsdjCiSB6ec",
+  authDomain: "statement-srt.firebaseapp.com",
+  projectId: "statement-srt",
+  storageBucket: "statement-srt.firebasestorage.app",
+  messagingSenderId: "147923962542",
+  appId: "1:147923962542:web:deb92903519f79b7ed7b3f"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+let data = [];
+let currentUid = null;
 let expandedId = null; let curType='CREDIT'; let viewClientId=null;
+
 function nowLocal(){ let d=new Date(); let o=d.getTimezoneOffset(); return new Date(d.getTime()-o*60000).toISOString().slice(0,16); }
 document.getElementById('qDateTime').value = nowLocal();
 function fmtDT(dt){ let d=new Date(dt); if(isNaN(d)) return dt; let dd=String(d.getDate()).padStart(2,'0'),mm=String(d.getMonth()+1).padStart(2,'0'),yy=d.getFullYear(),hh=d.getHours(),mi=String(d.getMinutes()).padStart(2,'0'),ap=hh>=12?'PM':'AM',h12=hh%12||12; return dd+'-'+mm+'-'+yy+' '+String(h12).padStart(2,'0')+':'+mi+' '+ap; }
-function save(){ localStorage.setItem('easyStatementDataV2', JSON.stringify(data)); render(); }
+
+// ---- FIREBASE SAVE / LOAD ----
+async function save(){
+  if(currentUid){
+    try{ await db.doc('users/'+currentUid+'/data/main').set({clients:data}); }catch(e){ console.log(e); }
+  }
+  render();
+}
+async function loadFromFirebase(){
+  if(!currentUid) return;
+  try{
+    let doc = await db.doc('users/'+currentUid+'/data/main').get();
+    if(doc.exists){ data = doc.data().clients || []; }
+  }catch(e){ console.log(e); }
+  render();
+}
+
+// ---- LOGIN ----
+function doLogin(){
+  let e=document.getElementById('loginEmail').value.trim();
+  let p=document.getElementById('loginPass').value;
+  if(!e||!p) return document.getElementById('loginMsg').innerText='ID aur Password dalo';
+  auth.signInWithEmailAndPassword(e,p).catch(err=> document.getElementById('loginMsg').innerText=err.message);
+}
+function doSignup(){
+  let e=document.getElementById('loginEmail').value.trim();
+  let p=document.getElementById('loginPass').value;
+  if(!e||!p) return document.getElementById('loginMsg').innerText='ID aur Password dalo';
+  if(p.length<6) return document.getElementById('loginMsg').innerText='Password kam se kam 6 letter ka rakho';
+  auth.createUserWithEmailAndPassword(e,p).catch(err=> document.getElementById('loginMsg').innerText=err.message);
+}
+function doLogout(){ auth.signOut(); }
+auth.onAuthStateChanged(user=>{
+  if(user){
+    currentUid=user.uid;
+    document.getElementById('loginBox').style.display='none';
+    document.getElementById('mainApp').style.display='block';
+    document.getElementById('loginUser').innerText='Logged in: '+user.email;
+    loadFromFirebase();
+  } else {
+    currentUid=null; data=[];
+    document.getElementById('loginBox').style.display='block';
+    document.getElementById('mainApp').style.display='none';
+  }
+});
+
+// ---- TUMHARA PURANA CODE ----
 function getBalance(c){ let b=0; [...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).forEach(e=>{ b += e.type=='CREDIT'?e.amount:-e.amount; e.balance=b; }); return b; }
 function setType(t){ curType=t; document.getElementById('btnCredit').classList.toggle('active',t=='CREDIT'); document.getElementById('btnDebit').classList.toggle('active',t=='DEBIT'); document.getElementById('btnDebit').classList.toggle('red-bg',t=='DEBIT'); updatePreview(); }
 function updatePreview(){ let cid=+document.getElementById('qClient').value; let amt=+document.getElementById('qAmount').value||0; let el=document.getElementById('preview'); if(!cid||!amt){ el.style.display='none'; return; } let c=data.find(x=>x.id==cid); let oldBal=getBalance(c); let newBal=oldBal + (curType=='CREDIT'?amt:-amt); el.style.display='block'; el.innerHTML='Old Balance: <b>Rs. '+oldBal+'</b> &nbsp; -> &nbsp; New Balance: <b>Rs. '+newBal+'</b>'; }

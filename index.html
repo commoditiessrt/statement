@@ -42,14 +42,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 <select id="qClient"><option value="">Select Client</option></select>
 <label style="font-size:13px;color:#64748B">Particulars - Select Option</label>
 <select id="qRemark">
-<option value="Old Balance">1. Old Balance</option>
-<option value="ID Add">2. ID Add</option>
-<option value="ID Remove">3. ID Remove</option>
-<option value="Cash" selected>4. Cash</option>
-<option value="Online">5. Online</option>
-<option value="New Balance">6. New Balance</option>
-<option value="Loss">7. Loss</option>
-<option value="Profit">8. Profit</option>
+<option value="Balance" selected>1. Balance</option>
+<option value="Profit">2. Profit</option>
+<option value="Loss">3. Loss</option>
+<option value="ID">4. ID</option>
 </select>
 <input id="qAmount" type="number" placeholder="Amount" inputmode="numeric">
 <input id="qDateTime" type="datetime-local">
@@ -83,6 +79,8 @@ let expandedId = null; let curType='CREDIT'; let viewClientId=null;
 function nowLocal(){ let d=new Date(); let o=d.getTimezoneOffset(); return new Date(d.getTime()-o*60000).toISOString().slice(0,16); }
 document.getElementById('qDateTime').value = nowLocal();
 function fmtDT(dt){ let d=new Date(dt); if(isNaN(d)) return dt; let dd=String(d.getDate()).padStart(2,'0'),mm=String(d.getMonth()+1).padStart(2,'0'),yy=d.getFullYear(),hh=d.getHours(),mi=String(d.getMinutes()).padStart(2,'0'),ap=hh>=12?'PM':'AM',h12=hh%12||12; return dd+'-'+mm+'-'+yy+' '+String(h12).padStart(2,'0')+':'+mi+' '+ap; }
+function capName(s){ return s.trim().split(/\s+/).map(w=> w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' '); }
+document.getElementById('cname').addEventListener('input', function(){ let pos=this.selectionStart; this.value=this.value.split(' ').map((w,i,arr)=>{ if(w.length==0) return w; return w.charAt(0).toUpperCase()+w.slice(1); }).join(' '); this.setSelectionRange(pos,pos); });
 async function save(){
   if(currentUid){
     try{ await db.doc('users/'+currentUid+'/data/main').set({clients:data}); }catch(e){ console.log(e); }
@@ -120,10 +118,10 @@ function getBalance(c){ let b=0; [...c.entries].sort((a,b)=>new Date(a.datetime)
 function setType(t){ curType=t; document.getElementById('btnCredit').classList.toggle('active',t=='CREDIT'); document.getElementById('btnDebit').classList.toggle('active',t=='DEBIT'); document.getElementById('btnDebit').classList.toggle('red-bg',t=='DEBIT'); updatePreview(); }
 function updatePreview(){ let cid=+document.getElementById('qClient').value; let amt=+document.getElementById('qAmount').value||0; let el=document.getElementById('preview'); if(!cid||!amt){ el.style.display='none'; return; } let c=data.find(x=>x.id==cid); let oldBal=getBalance(c); let newBal=oldBal + (curType=='CREDIT'?amt:-amt); el.style.display='block'; el.innerHTML='Old Balance: <b>Rs. '+oldBal+'</b> &nbsp; -> &nbsp; New Balance: <b>Rs. '+newBal+'</b>'; }
 document.getElementById('qClient').addEventListener('change',updatePreview); document.getElementById('qAmount').addEventListener('input',updatePreview);
-function addClient(){ let n=document.getElementById('cname').value.trim(); let p=document.getElementById('cphone').value.trim(); if(!n) return alert('Please enter Client Name'); let nc={id:Date.now(),name:n,phone:p,entries:[]}; data.push(nc); expandedId=nc.id; document.getElementById('cname').value=''; document.getElementById('cphone').value=''; save(); }
+function addClient(){ let n=capName(document.getElementById('cname').value); let p=document.getElementById('cphone').value.trim(); if(!n) return alert('Please enter Client Name'); let nc={id:Date.now(),name:n,phone:p,entries:[]}; data.push(nc); expandedId=nc.id; document.getElementById('cname').value=''; document.getElementById('cphone').value=''; save(); }
 function addEntry(){ let cid=+document.getElementById('qClient').value; if(!cid) return alert('Please select Client'); let amt=+document.getElementById('qAmount').value||0; if(!amt) return alert('Please enter Amount'); let rem=document.getElementById('qRemark').value; let dt=document.getElementById('qDateTime').value||nowLocal(); let c=data.find(x=>x.id==cid); c.entries.push({id:Date.now(),datetime:dt,remark:rem,amount:amt,type:curType,balance:0}); getBalance(c); expandedId=cid; document.getElementById('qAmount').value=''; document.getElementById('qDateTime').value=nowLocal(); document.getElementById('preview').style.display='none'; save(); }
 function delEntry(cid,eid){ if(confirm('Delete this entry?')){ let c=data.find(x=>x.id==cid); c.entries=c.entries.filter(x=>x.id!=eid); getBalance(c); save(); } }
-function editEntry(cid,eid){ let c=data.find(x=>x.id==cid); let e=c.entries.find(x=>x.id==eid); let amt=prompt('Edit Amount',e.amount); if(amt!==null && amt!=='') e.amount=+amt||0; let rem=prompt('Edit Particulars - Old Balance / ID Add / ID Remove / Cash / Online / New Balance / Loss / Profit',e.remark); if(rem!==null) e.remark=rem; getBalance(c); save(); }
+function editEntry(cid,eid){ let c=data.find(x=>x.id==cid); let e=c.entries.find(x=>x.id==eid); let amt=prompt('Edit Amount',e.amount); if(amt!==null && amt!=='') e.amount=+amt||0; let rem=prompt('Edit Particulars - Balance / Profit / Loss / ID',e.remark); if(rem!==null) e.remark=rem; getBalance(c); save(); }
 function delClient(id){ if(confirm('Delete this client?')){ data=data.filter(x=>x.id!=id); save(); } }
 function toggle(id){ expandedId=expandedId===id?null:id; render(); }
 function viewStatement(cid){ let c=data.find(x=>x.id==cid); viewClientId=cid; getBalance(c); let bal=getBalance(c); let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; }); document.getElementById('viewTitle').innerText=c.name+' - Statement'; let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>`<tr><td>${fmtDT(e.datetime)}</td><td>${e.remark}</td><td style="color:#0A7A42;font-weight:700">${e.type=='CREDIT'?'Rs. '+e.amount:'-'}</td><td style="color:#E11D48;font-weight:700">${e.type=='DEBIT'?'Rs. '+e.amount:'-'}</td><td><b>Rs. ${e.balance}</b></td></tr>`).join(''); document.getElementById('viewBody').innerHTML=`<div style="display:flex;justify-content:space-between;font-size:14px"><span>Name: <b>${c.name}</b></span><span>Mobile: <b>${c.phone||'-'}</b></span></div><div style="display:flex;justify-content:space-between;font-size:14px;margin-top:6px"><span>Total Credit: <b style="color:#0A7A42">Rs. ${totalC}</b></span><span>Total Debit: <b style="color:#E11D48">Rs. ${totalD}</b></span><span>Balance: <b>Rs. ${bal}</b></span></div><div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th></tr>${rows||'<tr><td colspan=5>No entries yet</td></tr>'}</table></div>`; document.getElementById('viewPdfBtn').onclick=()=>downloadPDF(cid); document.getElementById('viewModal').style.display='block'; }

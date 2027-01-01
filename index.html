@@ -24,6 +24,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99;padding:14px;overflow:auto}.modal-box{background:#fff;border-radius:20px;padding:18px;max-width:600px;margin:20px auto;width:100%}
 .logout-btn{width:auto;background:#2A2E35;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px}
 </style></head><body>
+<div id="shareView" style="display:none"><div class="topbar"><div><h1 id="shareTitle">Statement</h1><p>View Only</p></div></div><div class="wrap"><div id="shareBody"></div><div class="flex"><button class="blue" id="sharePdfBtn">Download PDF</button></div></div></div>
 <div id="loginBox" class="wrap">
   <div class="card" style="margin-top:30px;text-align:center">
     <h2 style="margin:0">Statement - Login</h2>
@@ -76,11 +77,32 @@ const db = firebase.firestore();
 let data = [];
 let currentUid = null;
 let expandedId = null; let curType='CREDIT'; let viewClientId=null;
+let shareClientData = null;
+function getSlug(name){ return (name||'').replace(/\s+/g,''); }
 function nowLocal(){ let d=new Date(); let o=d.getTimezoneOffset(); return new Date(d.getTime()-o*60000).toISOString().slice(0,16); }
 document.getElementById('qDateTime').value = nowLocal();
 function fmtDT(dt){ let d=new Date(dt); if(isNaN(d)) return dt; let dd=String(d.getDate()).padStart(2,'0'),mm=String(d.getMonth()+1).padStart(2,'0'),yy=d.getFullYear(),hh=d.getHours(),mi=String(d.getMinutes()).padStart(2,'0'),ap=hh>=12?'PM':'AM',h12=hh%12||12; return dd+'-'+mm+'-'+yy+' '+String(h12).padStart(2,'0')+':'+mi+' '+ap; }
 function capName(s){ return s.trim().split(/\s+/).map(w=> w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' '); }
-document.getElementById('cname').addEventListener('input', function(){ let pos=this.selectionStart; this.value=this.value.split(' ').map((w,i,arr)=>{ if(w.length==0) return w; return w.charAt(0).toUpperCase()+w.slice(1); }).join(' '); this.setSelectionRange(pos,pos); });
+document.getElementById('cname').addEventListener('input', function(){ let pos=this.selectionStart; this.value=this.value.split(' ').map((w)=>{ if(w.length==0) return w; return w.charAt(0).toUpperCase()+w.slice(1); }).join(' '); this.setSelectionRange(pos,pos); });
+function cleanupOldEntries(){
+  let changed=false;
+  let cutoff=Date.now() - 30*24*60*60*1000;
+  data.forEach(c=>{
+    if(!c.entries || !c.entries.length) return;
+    let old=c.entries.filter(e=> new Date(e.datetime).getTime() < cutoff);
+    if(!old.length) return;
+    let oldBal=0;
+    old.forEach(e=>{ oldBal += e.type=='CREDIT'?e.amount:-e.amount; });
+    c.entries=c.entries.filter(e=> new Date(e.datetime).getTime() >= cutoff);
+    if(oldBal!==0){
+      let d=new Date(cutoff);
+      let dtStr=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'T'+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+      c.entries.unshift({id:Date.now()+Math.floor(Math.random()*1000),datetime:dtStr,remark:'Balance',amount:Math.abs(oldBal),type:oldBal>0?'CREDIT':'DEBIT',balance:0});
+    }
+    changed=true;
+  });
+  return changed;
+}
 async function save(){
   if(currentUid){
     try{ await db.doc('users/'+currentUid+'/data/main').set({clients:data}); }catch(e){ console.log(e); }
@@ -93,6 +115,10 @@ async function loadFromFirebase(){
     let doc = await db.doc('users/'+currentUid+'/data/main').get();
     if(doc.exists){ data = doc.data().clients || []; }
   }catch(e){ console.log(e); }
+  let changed=cleanupOldEntries();
+  if(changed && currentUid){
+    try{ await db.doc('users/'+currentUid+'/data/main').set({clients:data}); }catch(e){}
+  }
   render();
 }
 function doLogin(){
@@ -103,6 +129,8 @@ function doLogin(){
 }
 function doLogout(){ auth.signOut(); }
 auth.onAuthStateChanged(user=>{
+  let params=new URLSearchParams(location.search);
+  if(params.get('client')) return;
   if(user){
     currentUid=user.uid;
     document.getElementById('loginBox').style.display='none';
@@ -124,18 +152,50 @@ function delEntry(cid,eid){ if(confirm('Delete this entry?')){ let c=data.find(x
 function editEntry(cid,eid){ let c=data.find(x=>x.id==cid); let e=c.entries.find(x=>x.id==eid); let amt=prompt('Edit Amount',e.amount); if(amt!==null && amt!=='') e.amount=+amt||0; let rem=prompt('Edit Particulars - Balance / Profit / Loss / ID',e.remark); if(rem!==null) e.remark=rem; getBalance(c); save(); }
 function delClient(id){ if(confirm('Delete this client?')){ data=data.filter(x=>x.id!=id); save(); } }
 function toggle(id){ expandedId=expandedId===id?null:id; render(); }
+async function shareClient(cid){
+  let c=data.find(x=>x.id==cid); if(!c) return;
+  let slug=getSlug(c.name);
+  try{ await db.doc('shared/'+slug).set({client:c, updatedAt:Date.now()}); }catch(e){ alert(e.message); return; }
+  let link=location.origin+location.pathname+'?client='+slug;
+  try{ await navigator.clipboard.writeText(link); alert('Link Copied: '+link); }catch(e){ prompt('Copy Link', link); }
+}
 function viewStatement(cid){ let c=data.find(x=>x.id==cid); viewClientId=cid; getBalance(c); let bal=getBalance(c); let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; }); document.getElementById('viewTitle').innerText=c.name+' - Statement'; let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>`<tr><td>${fmtDT(e.datetime)}</td><td>${e.remark}</td><td style="color:#0A7A42;font-weight:700">${e.type=='CREDIT'?'Rs. '+e.amount:'-'}</td><td style="color:#E11D48;font-weight:700">${e.type=='DEBIT'?'Rs. '+e.amount:'-'}</td><td><b>Rs. ${e.balance}</b></td></tr>`).join(''); document.getElementById('viewBody').innerHTML=`<div style="display:flex;justify-content:space-between;font-size:14px"><span>Name: <b>${c.name}</b></span><span>Mobile: <b>${c.phone||'-'}</b></span></div><div style="display:flex;justify-content:space-between;font-size:14px;margin-top:6px"><span>Total Credit: <b style="color:#0A7A42">Rs. ${totalC}</b></span><span>Total Debit: <b style="color:#E11D48">Rs. ${totalD}</b></span><span>Balance: <b>Rs. ${bal}</b></span></div><div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th></tr>${rows||'<tr><td colspan=5>No entries yet</td></tr>'}</table></div>`; document.getElementById('viewPdfBtn').onclick=()=>downloadPDF(cid); document.getElementById('viewModal').style.display='block'; }
 function closeView(){ document.getElementById('viewModal').style.display='none'; }
-function downloadPDF(cid){ let c=data.find(x=>x.id==cid); getBalance(c); let bal=getBalance(c); const { jsPDF }=window.jspdf; const doc=new jsPDF(); doc.setFontSize(20); doc.setFont(undefined,'bold'); doc.text('CLIENT STATEMENT',14,16); doc.line(14,22,196,22); let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; }); doc.autoTable({startY:26,head:[['Field','Details']],body:[['Name',c.name],['Mobile',c.phone||'-'],['Total Credit','Rs. '+totalC],['Total Debit','Rs. '+totalD],['Current Balance','Rs. '+bal]],theme:'grid',headStyles:{fillColor:[17,17,17],textColor:255,fontStyle:'bold'},styles:{fontSize:11,cellPadding:3},columnStyles:{0:{fontStyle:'bold',cellWidth:50}}}); let after=doc.lastAutoTable.finalY+6; doc.setFontSize(12); doc.setFont(undefined,'bold'); doc.text('Statement',14,after); let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>[fmtDT(e.datetime),e.remark,e.type=='CREDIT'?'Rs. '+e.amount:'-',e.type=='DEBIT'?'Rs. '+e.amount:'-','Rs. '+e.balance]); doc.autoTable({startY:after+2,head:[['Date & Time','Particulars','Credit (+)','Debit (-)','Balance']],body:rows.length?rows:[['-','No Entries','-','-','-']],theme:'grid',headStyles:{fillColor:[17,17,17],textColor:255,fontStyle:'bold'},styles:{fontSize:10,cellPadding:3}}); let fy=doc.lastAutoTable.finalY+14; doc.setFontSize(10); doc.text('Received By: ________________',14,fy); doc.text('Client Sign: ________________',120,fy); doc.setFontSize(9); doc.text('Generated on '+new Date().toLocaleDateString('en-IN'),14,fy+10); doc.save(c.name+'-Statement.pdf'); }
+function downloadPDF(cid){
+  let c=null;
+  if(shareClientData && shareClientData.id==cid) c=shareClientData;
+  else c=data.find(x=>x.id==cid);
+  if(!c) return;
+  getBalance(c); let bal=getBalance(c); const { jsPDF }=window.jspdf; const doc=new jsPDF(); doc.setFontSize(20); doc.setFont(undefined,'bold'); doc.text('CLIENT STATEMENT',14,16); doc.line(14,22,196,22); let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; }); doc.autoTable({startY:26,head:[['Field','Details']],body:[['Name',c.name],['Mobile',c.phone||'-'],['Total Credit','Rs. '+totalC],['Total Debit','Rs. '+totalD],['Current Balance','Rs. '+bal]],theme:'grid',headStyles:{fillColor:[17,17,17],textColor:255,fontStyle:'bold'},styles:{fontSize:11,cellPadding:3},columnStyles:{0:{fontStyle:'bold',cellWidth:50}}}); let after=doc.lastAutoTable.finalY+6; doc.setFontSize(12); doc.setFont(undefined,'bold'); doc.text('Statement',14,after); let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>[fmtDT(e.datetime),e.remark,e.type=='CREDIT'?'Rs. '+e.amount:'-',e.type=='DEBIT'?'Rs. '+e.amount:'-','Rs. '+e.balance]); doc.autoTable({startY:after+2,head:[['Date & Time','Particulars','Credit (+)','Debit (-)','Balance']],body:rows.length?rows:[['-','No Entries','-','-','-']],theme:'grid',headStyles:{fillColor:[17,17,17],textColor:255,fontStyle:'bold'},styles:{fontSize:10,cellPadding:3}}); let fy=doc.lastAutoTable.finalY+14; doc.setFontSize(10); doc.text('Received By: ________________',14,fy); doc.text('Client Sign: ________________',120,fy); doc.setFontSize(9); doc.text('Generated on '+new Date().toLocaleDateString('en-IN'),14,fy+10); doc.save(c.name+'-Statement.pdf');
+}
 function render(){
  let q=(document.getElementById('searchInput')?.value||'').toLowerCase();
  let sel=document.getElementById('qClient'); let cur=sel.value; sel.innerHTML='<option value="">Select Client</option>'+data.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); sel.value=cur;
  let total=0,tc=0,td=0; data.forEach(c=>{ let b=getBalance(c); total+=b; c.entries.forEach(e=>{ if(e.type=='CREDIT') tc+=e.amount; else td+=e.amount; }); });
  document.getElementById('totalBal').innerText='Rs. '+total; document.getElementById('totalInfo').innerText='Total Credit: Rs. '+tc+' | Total Debit: Rs. '+td+' | Clients: '+data.length;
- let sorted=[...data].sort((a,b)=>b.id-a.id); if(q) sorted=sorted.filter(c=>c.name.toLowerCase().includes(q));
+ let sorted=[...data].sort((a,b)=> a.name.localeCompare(b.name)); if(q) sorted=sorted.filter(c=>c.name.toLowerCase().includes(q));
  let h=''; sorted.forEach(c=>{ let bal=getBalance(c); let isOpen=expandedId===c.id; let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>{ return `<tr><td>${fmtDT(e.datetime)}</td><td>${e.remark}</td><td style="color:#0A7A42;font-weight:700">${e.type=='CREDIT'?'Rs. '+e.amount:'-'}</td><td style="color:#E11D48;font-weight:700">${e.type=='DEBIT'?'Rs. '+e.amount:'-'}</td><td><b>Rs. ${e.balance}</b></td><td><button class="light small-btn" onclick="editEntry(${c.id},${e.id})">Edit</button> <button class="red small-btn" style="background:#E11D48;color:#fff" onclick="delEntry(${c.id},${e.id})">X</button></td></tr>`; }).join('');
- h+=`<div class="card"><div class="client-head" onclick="toggle(${c.id})"><div><b style="font-size:18px">${c.name}</b><br><small style="color:#64748B">${c.phone||''} | ${c.entries.length} Entries</small></div><div style="text-align:right"><b style="font-size:18px">Rs. ${bal}</b><br><small style="color:#64748B">Balance</small> <span class="badge">View Statement ›</span></div></div>${isOpen?`<div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th><th>Action</th></tr>${rows||'<tr><td colspan=6>No entries yet</td></tr>'}</table></div><div class="flex" style="margin-top:10px"><button class="blue" onclick="viewStatement(${c.id})">View Statement</button><button class="purple" onclick="downloadPDF(${c.id})">Download PDF</button></div><div class="flex"><button class="light" style="width:auto" onclick="delClient(${c.id})">Delete Client</button></div>`:''}</div>`; });
+ h+=`<div class="card"><div class="client-head" onclick="toggle(${c.id})"><div><b style="font-size:18px">${c.name}</b><br><small style="color:#64748B">${c.phone||''} | ${c.entries.length} Entries</small></div><div style="text-align:right"><b style="font-size:18px">Rs. ${bal}</b><br><small style="color:#64748B">Balance</small> <span class="badge">View Statement ›</span></div></div>${isOpen?`<div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th><th>Action</th></tr>${rows||'<tr><td colspan=6>No entries yet</td></tr>'}</table></div><div class="flex" style="margin-top:10px"><button class="blue" onclick="viewStatement(${c.id})">View Statement</button><button class="purple" onclick="downloadPDF(${c.id})">Download PDF</button></div><div class="flex"><button class="green" onclick="shareClient(${c.id})">Share Link</button></div><div class="flex"><button class="light" style="width:auto" onclick="delClient(${c.id})">Delete Client</button></div>`:''}</div>`; });
  document.getElementById('list').innerHTML=h||'<p style="text-align:center">No client yet</p>';
 }
+async function loadShareView(){
+  let slug=new URLSearchParams(location.search).get('client');
+  if(!slug) return false;
+  document.getElementById('loginBox').style.display='none';
+  document.getElementById('mainApp').style.display='none';
+  document.getElementById('shareView').style.display='block';
+  try{
+    let doc=await db.doc('shared/'+slug).get();
+    if(!doc.exists){ document.getElementById('shareBody').innerHTML='<p style="text-align:center">Statement not found</p>'; return true; }
+    let c=doc.data().client; shareClientData=c; getBalance(c); let bal=getBalance(c);
+    let totalC=0,totalD=0; c.entries.forEach(e=>{ if(e.type=='CREDIT') totalC+=e.amount; else totalD+=e.amount; });
+    document.getElementById('shareTitle').innerText=c.name+' - Statement';
+    let rows=[...c.entries].sort((a,b)=>new Date(a.datetime)-new Date(b.datetime)).map(e=>`<tr><td>${fmtDT(e.datetime)}</td><td>${e.remark}</td><td style="color:#0A7A42;font-weight:700">${e.type=='CREDIT'?'Rs. '+e.amount:'-'}</td><td style="color:#E11D48;font-weight:700">${e.type=='DEBIT'?'Rs. '+e.amount:'-'}</td><td><b>Rs. ${e.balance}</b></td></tr>`).join('');
+    document.getElementById('shareBody').innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;font-size:14px"><span>Name: <b>${c.name}</b></span><span>Balance: <b>Rs. ${bal}</b></span></div><div style="display:flex;justify-content:space-between;font-size:14px;margin-top:6px"><span>Total Credit: <b style="color:#0A7A42">Rs. ${totalC}</b></span><span>Total Debit: <b style="color:#E11D48">Rs. ${totalD}</b></span></div><div style="overflow-x:auto;margin-top:10px"><table><tr><th>Date & Time</th><th>Particulars</th><th>Credit (+)</th><th>Debit (-)</th><th>Balance</th></tr>${rows||'<tr><td colspan=5>No entries yet</td></tr>'}</table></div></div>`;
+    document.getElementById('sharePdfBtn').onclick=()=>downloadPDF(c.id);
+  }catch(e){ document.getElementById('shareBody').innerHTML='<p style="text-align:center">'+e.message+'</p>'; }
+  return true;
+}
+loadShareView();
 render();
 </script></body></html>

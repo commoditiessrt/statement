@@ -10,11 +10,12 @@
 body{margin:0;background:#F2F4F7;padding:0;padding-bottom:20px;color:#111}
 .topbar{background:#0B0F14;color:#fff;padding:18px 16px;position:sticky;top:0;z-index:10;border-radius:0 0 20px 20px;display:flex;justify-content:space-between;align-items:center}
 .topbar h1{margin:0;font-size:22px}.topbar p{margin:4px 0 0;font-size:12px;opacity:.7}
-.wrap{padding:12px}.card{background:#fff;padding:16px;border-radius:18px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05);border:1px solid #EEF0F3}
-input,select{width:100%;padding:13px;margin:6px 0;border:1px solid #E2E8F0;border-radius:12px;font-size:15px;background:#F8FAFC;display:block}input:focus,select:focus{outline:none;border-color:#111;background:#fff}
+.wrap{padding:12px;overflow-x:hidden}.card{background:#fff;padding:16px;border-radius:18px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.05);border:1px solid #EEF0F3;overflow:hidden}
+input,select{width:100%;max-width:100%;min-width:0;padding:13px;margin:6px 0;border:1px solid #E2E8F0;border-radius:12px;font-size:15px;background:#F8FAFC;display:block}input:focus,select:focus{outline:none;border-color:#111;background:#fff}
+input[type="datetime-local"]{min-width:0;width:100%;max-width:100%;font-size:14px;padding:12px 10px;appearance:none;-webkit-appearance:none}
 button{padding:12px;border:0;border-radius:12px;background:#111;color:#fff;margin:4px 2px;cursor:pointer;font-size:14px;font-weight:600;width:100%}button:active{transform:scale(.98)}
 .green{background:#0A7A42}.red{background:#E11D48}.blue{background:#0B5ED7}.light{background:#EEF2F7;color:#111}.purple{background:#7C3AED}
-.flex{display:flex;gap:8px}.flex>*{flex:1}
+.flex{display:flex;gap:8px}.flex>*{flex:1;min-width:0}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #eee;padding:9px 4px;text-align:left;white-space:nowrap}th{background:#F8FAFC}
 .total-box{background:#0B0F14;color:#fff;border-radius:18px;padding:16px;margin-bottom:12px}.total-box h2{margin:6px 0 0;font-size:28px}.total-box p{margin:0;font-size:12px;opacity:.7}
 .client-head{padding:14px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #eee}
